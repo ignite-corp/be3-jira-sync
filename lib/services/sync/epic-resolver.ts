@@ -22,7 +22,6 @@ import {
   hasSkipLabel,
   hasTargetLinkValue,
   resolveSkipLabel,
-  shouldSkipMirrorCreation,
 } from './skip-label';
 
 const DEFAULT_EPIC_ISSUETYPE_ID = '10000'; // HMG Jira "에픽" 기본 id (프로젝트별 조회 실패 시 폴백)
@@ -54,6 +53,10 @@ const sourceEpicLabelsCache = new Map<string, unknown>();
 // 제외 라벨로 HMG 미러 생성을 건너뛴 에픽: `${targetProjectKey}::${sourceEpicKey}`
 const skippedEpicKeys = new Set<string>();
 
+// HMG 에픽에 쓰기(상태 transition)를 하지 않을 에픽: `${targetProjectKey}::${sourceEpicKey}`
+// (제외 라벨이 붙은 링크된 에픽, 라벨 조회 실패로 판정 불가한 에픽 — Epic Link 해석용 조회만 수행)
+const writeExcludedEpicKeys = new Set<string>();
+
 // link field write-back 직렬화: `${sourceEpicKey}::${linkField}` → 마지막 write Promise
 // (한 소스 에픽이 여러 타겟 프로젝트로 동시에 동기화될 때 read-modify-write 유실 방지)
 const linkWriteBackChains = new Map<string, Promise<void>>();
@@ -69,6 +72,7 @@ export function clearEpicCache() {
   sourceEpicLinkValueCache.clear();
   sourceEpicLabelsCache.clear();
   skippedEpicKeys.clear();
+  writeExcludedEpicKeys.clear();
   linkWriteBackChains.clear();
   syncedStatusEpicKeys.clear();
 }
@@ -510,13 +514,16 @@ export async function ensureTargetEpic(
   const inflight = pendingResolves.get(dedupKey);
   if (inflight) {
     const key = await inflight;
-    if (key) await syncEpicStatus(sourceParent.key, key, syncProfileId, logger);
+    if (key && !writeExcludedEpicKeys.has(dedupKey)) {
+      await syncEpicStatus(sourceParent.key, key, syncProfileId, logger);
+    }
     return key;
   }
 
   const promise = (async () => {
     // 제외 라벨 에픽: HMG 링크가 없으면 신규 생성·summary 매칭·write-back 모두 하지 않고,
-    // 링크가 있으면 링크 대상만 사용한다(조회 실패 시에도 새로 만들지 않음)
+    // 링크가 있으면 자식 Epic Link 해석용으로 링크 대상만 조회한다(HMG 에픽 상태 동기화도 하지 않음,
+    // 조회 실패 시에도 새로 만들지 않음)
     const skipLabel = resolveSkipLabel();
     const labels = await getSourceEpicLabels(sourceParent.key, logger);
     if (labels === null) {
@@ -530,6 +537,11 @@ export async function ensureTargetEpic(
         );
         return null;
       }
+      // 링크된 에픽은 기존대로 Epic Link 해석은 하되, 라벨 판정 불가이므로 HMG 에픽 상태 쓰기는 보류
+      writeExcludedEpicKeys.add(dedupKey);
+      logger.warning(
+        `${sourceParent.key}: labels 조회 실패 - 이번 실행에서는 HMG 에픽 상태 동기화 보류`
+      );
     }
     if (labels !== null && hasSkipLabel(labels, skipLabel)) {
       const linkValue = linkField
@@ -541,19 +553,17 @@ export async function ensureTargetEpic(
         );
         return null;
       }
-      if (
-        shouldSkipMirrorCreation(
-          hasTargetLinkValue(linkValue, targetProjectKey),
-          labels,
-          skipLabel
-        )
-      ) {
+      if (!hasTargetLinkValue(linkValue, targetProjectKey)) {
         logger.info(
           `${sourceParent.key}: ${skipLabel} 라벨로 HMG 에픽 미러 생성 제외`
         );
         skippedEpicKeys.add(dedupKey);
         return null;
       }
+      writeExcludedEpicKeys.add(dedupKey);
+      logger.info(
+        `${sourceParent.key}: ${skipLabel} 라벨로 HMG 에픽 동기화 제외 (기존 링크는 자식 Epic Link 용으로만 사용)`
+      );
       return resolveEpicByLinkField(
         sourceParent.key,
         targetProjectKey,
@@ -596,6 +606,8 @@ export async function ensureTargetEpic(
 
   pendingResolves.set(dedupKey, promise);
   const key = await promise;
-  if (key) await syncEpicStatus(sourceParent.key, key, syncProfileId, logger);
+  if (key && !writeExcludedEpicKeys.has(dedupKey)) {
+    await syncEpicStatus(sourceParent.key, key, syncProfileId, logger);
+  }
   return key;
 }
