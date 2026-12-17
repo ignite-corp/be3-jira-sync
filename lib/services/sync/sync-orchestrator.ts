@@ -17,7 +17,7 @@ import {
 } from './db-field-mapper';
 import { clearTransitionCache } from './transition-helper';
 import { clearEpicCache } from './epic-resolver';
-import { hasTargetLinkValue, resolveSkipLabel, shouldSkipMirrorCreation } from './skip-label';
+import { hasSkipLabel, hasTargetLinkValue, resolveSkipLabel } from './skip-label';
 import { jira } from '@/lib/services/jira';
 import { dbServer } from '@/lib/db';
 
@@ -331,7 +331,7 @@ export class SyncOrchestrator {
       'issuetype',
       'parent',       // 에픽 분류
       'issuelinks',   // 타겟 프로젝트 분류
-      'labels',       // HMG 미러 신규 생성 제외 라벨
+      'labels',       // HMG 동기화 제외 라벨
     ];
 
     const allSourceFields = new Set<string>(systemFields);
@@ -406,10 +406,10 @@ export class SyncOrchestrator {
       : undefined;
     const hasTargetLink = hasTargetLinkValue(rawLink, profile.targetProjectKey);
 
-    // 제외 라벨: 신규 미러 생성만 막고, 이미 링크된 티켓은 계속 동기화
+    // 제외 라벨: 링크 유무와 무관하게 HMG 동기화 전체 제외 (기존 HMG 티켓·링크는 그대로 둠)
     const skipLabel = resolveSkipLabel();
-    if (shouldSkipMirrorCreation(hasTargetLink, ticket.fields.labels, skipLabel)) {
-      this.logger.info(`${ticket.key}: ${skipLabel} 라벨로 HMG 미러 생성 제외`);
+    if (hasSkipLabel(ticket.fields.labels, skipLabel)) {
+      this.logger.info(`${ticket.key}: ${skipLabel} 라벨로 HMG 동기화 제외`);
       return false;
     }
 

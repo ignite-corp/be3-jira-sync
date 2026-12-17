@@ -1,4 +1,5 @@
-// HMG 미러 신규 생성 제외 라벨 판정 (순수 함수 — 단위 테스트 대상)
+// HMG 동기화 제외 라벨 판정 (순수 함수 — 단위 테스트 대상)
+// 라벨이 붙은 동안은 링크 유무와 무관하게 HMG 로 어떤 쓰기도 하지 않는다 (제거하면 다음 실행부터 재개)
 
 export const DEFAULT_SKIP_LABEL = 'hmg-sync-skip';
 
@@ -15,15 +16,6 @@ export function hasSkipLabel(labels: unknown, skipLabel: string): boolean {
   if (!Array.isArray(labels)) return false;
   const target = skipLabel.toLowerCase();
   return labels.some((l) => typeof l === 'string' && l.toLowerCase() === target);
-}
-
-// 신규 미러 생성만 막는다: 이미 HMG 링크가 있는 티켓은 라벨이 있어도 대상 유지
-export function shouldSkipMirrorCreation(
-  hasTargetLink: boolean,
-  labels: unknown,
-  skipLabel: string
-): boolean {
-  return !hasTargetLink && hasSkipLabel(labels, skipLabel);
 }
 
 // link 필드 원시값(string | string[] | { value }) 을 문자열로 정규화 (hmg-sync.service 와 동일 규칙)

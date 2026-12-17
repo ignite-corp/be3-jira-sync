@@ -6,7 +6,6 @@ import {
   hasTargetLinkValue,
   normalizeLinkValue,
   resolveSkipLabel,
-  shouldSkipMirrorCreation,
 } from './skip-label.ts';
 
 test('라벨이 있으면 true', () => {
@@ -40,16 +39,18 @@ test('설정값: 미설정·공백이면 기본값, 설정 시 그 값', () => {
 });
 
 test('라벨 있고 링크 없음 → 제외', () => {
-  assert.equal(shouldSkipMirrorCreation(false, ['hmg-sync-skip'], DEFAULT_SKIP_LABEL), true);
+  assert.equal(hasSkipLabel(['hmg-sync-skip'], DEFAULT_SKIP_LABEL), true);
 });
 
-test('라벨 있고 링크 있음 → 대상 유지', () => {
-  assert.equal(shouldSkipMirrorCreation(true, ['hmg-sync-skip'], DEFAULT_SKIP_LABEL), false);
+test('라벨 있고 링크 있음 → 링크와 무관하게 제외', () => {
+  const linked = hasTargetLinkValue('https://jira.example/browse/HMG-5', 'HMG');
+  assert.equal(linked, true);
+  assert.equal(hasSkipLabel(['x', 'hmg-sync-skip'], DEFAULT_SKIP_LABEL), true);
 });
 
-test('라벨 없음 → 기존과 동일(제외 안 함)', () => {
-  assert.equal(shouldSkipMirrorCreation(false, ['x'], DEFAULT_SKIP_LABEL), false);
-  assert.equal(shouldSkipMirrorCreation(true, [], DEFAULT_SKIP_LABEL), false);
+test('라벨 없음 → 제외 안 함 (링크 유무 무관, 라벨 제거 시 재개)', () => {
+  assert.equal(hasSkipLabel(['x'], DEFAULT_SKIP_LABEL), false);
+  assert.equal(hasSkipLabel([], DEFAULT_SKIP_LABEL), false);
 });
 
 test('link 값 정규화: 문자열·배열·{ value }·그 외', () => {
@@ -60,21 +61,15 @@ test('link 값 정규화: 문자열·배열·{ value }·그 외', () => {
   assert.equal(normalizeLinkValue([]), '');
 });
 
-test('에픽: 라벨 있고 HMG 링크 없음 → 신규 생성 안 함', () => {
-  const link = '';
-  assert.equal(
-    shouldSkipMirrorCreation(hasTargetLinkValue(link, 'HMG'), ['hmg-sync-skip'], DEFAULT_SKIP_LABEL),
-    true
-  );
+test('에픽: 라벨 있고 HMG 링크 없음 → 링크 없음으로 판정 (신규 생성 안 함)', () => {
+  assert.equal(hasSkipLabel(['hmg-sync-skip'], DEFAULT_SKIP_LABEL), true);
+  assert.equal(hasTargetLinkValue('', 'HMG'), false);
 });
 
-test('에픽: 라벨 있어도 HMG 링크 있으면 기존 동기화 유지', () => {
+test('에픽: 라벨 있고 HMG 링크 있음 → 링크는 인식 (Epic Link 해석만, HMG 에픽 쓰기 없음)', () => {
   const link = 'https://jira.example/browse/HMG-77';
+  assert.equal(hasSkipLabel(['hmg-sync-skip'], DEFAULT_SKIP_LABEL), true);
   assert.equal(hasTargetLinkValue(link, 'HMG'), true);
-  assert.equal(
-    shouldSkipMirrorCreation(hasTargetLinkValue(link, 'HMG'), ['hmg-sync-skip'], DEFAULT_SKIP_LABEL),
-    false
-  );
   assert.equal(hasTargetLinkValue({ value: link }, 'HMG'), true);
 });
 
@@ -83,7 +78,7 @@ test('에픽: 다른 프로젝트 키 링크는 HMG 링크로 보지 않음', ()
 });
 
 test('자식 티켓 판정은 부모 라벨과 무관 (자신의 라벨만 본다)', () => {
-  assert.equal(shouldSkipMirrorCreation(false, [], DEFAULT_SKIP_LABEL), false);
+  assert.equal(hasSkipLabel([], DEFAULT_SKIP_LABEL), false);
 });
 
 test('프로젝트 키는 경계까지 일치해야 링크로 인식', () => {
